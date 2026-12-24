@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Seating Chart</title>
+<meta name="claude:search" content="A small logic puzzle game where you arrange students at classroom desks so every rule is true. Six levels of rows, pods and a U-shape, each with one right answer. Tap a name, then tap a desk.">
+<link href="https://fonts.googleapis.com/css2?family=Andika:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--floor:#e9eef0;--ink:#1d2a33;--desk:#f2cf8d;--empty:#fff;--board:#fff;--line:#5b6d78;--go:#1f6f5c;--bad:#a8322d;--on:#fff}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--floor:#172026;--ink:#e8eef1;--desk:#7a5a24;--empty:#222e36;--board:#dfe8ea;--line:#93a6b0;--go:#63c7ab;--bad:#ff928a;--on:#10201b}}
+:root[data-theme=dark]{color-scheme:dark;--floor:#172026;--ink:#e8eef1;--desk:#7a5a24;--empty:#222e36;--board:#dfe8ea;--line:#93a6b0;--go:#63c7ab;--bad:#ff928a;--on:#10201b}
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--floor);color:var(--ink);font-family:Andika,system-ui,sans-serif}
+main{max-width:420px;margin:auto;padding:16px}
+h1{font-size:1.5rem;margin:0}
+p{margin:4px 0 12px}
+#room{position:relative;width:100%;aspect-ratio:1;border:3px solid var(--line);border-radius:6px}
+#board,#tdesk{position:absolute;text-align:center;font-size:.8rem}
+#board{left:18%;width:52%;top:0;background:var(--board);color:#1d2a33;border:3px solid var(--line);border-top:0;padding:3px}
+#tdesk{right:3%;top:4%;width:21%;background:var(--line);color:var(--floor);padding:8px 2px}
+button{font:inherit;color:var(--ink);border:2px solid var(--line);border-radius:6px;background:var(--empty);min-height:44px;padding:6px 12px;cursor:pointer}
+button:focus-visible{outline:3px solid var(--go);outline-offset:2px}
+.seat{line-height:1.1;font-size:.85rem;position:absolute;width:22%;height:14%;padding:0;border-style:dashed}
+.seat.full{background:var(--desk);border-style:solid;font-weight:700}
+#tray{display:flex;flex-wrap:wrap;gap:8px;min-height:44px;margin:12px 0}
+[aria-pressed=true]{background:var(--go);color:var(--on)}
+ul{padding:0;list-style:none}
+li{padding:6px 0;border-bottom:1px solid var(--line)}
+.ok{color:var(--go)}.no{color:var(--bad)}
+#go{width:100%;background:var(--go);color:var(--on);font-weight:700}
+</style>
+</head>
+<body>
+<main>
+<h1>Seating Chart</h1>
+<p id="info"></p>
+<div id="room"></div>
+<div id="tray"></div>
+<ul id="rules"></ul>
+<p id="msg" aria-live="polite"></p>
+<button id="go"></button>
+</main>
+<script>
+// s: seat positions [left%, top%]. Each rule receives p = name -> seat index.
+const L=[
+{n:'Rows',names:['Ana','Ben','Cal','Dee'],s:[[22,32],[55,32],[22,62],[55,62]],r:[
+['Ben sits directly to the right of Ana.',p=>(p.Ana==0&&p.Ben==1)||(p.Ana==2&&p.Ben==3)],
+['Cal sits directly behind Ana.',p=>p.Cal==p.Ana+2]]},
+{n:'Pods',names:['Eli','Fay','Gus','Hal'],s:[[12,38],[12,52],[62,38],[62,52]],r:[
+['Eli and Fay share a pod, with Eli closer to the whiteboard.',p=>p.Fay==p.Eli+1&&p.Eli%2==0],
+['Gus sits closest to the teacher’s desk.',p=>p.Gus==2]]},
+{n:'U-shape',names:['Ivy','Jo','Kit','Lou','Max'],s:[[6,34],[6,62],[39,78],[72,62],[72,34]],r:[
+['Ivy and Jo take the two desks closest to the whiteboard, with Ivy by the teacher.',p=>p.Ivy==4&&p.Jo==0],
+['Kit sits right next to both Jo and Lou along the U.',p=>Math.abs(p.Kit-p.Jo)==1&&Math.abs(p.Kit-p.Lou)==1]]},
+{n:'Trouble in rows',names:["Nia","Omar","Pia","Quin","Rex","Sol"],s:[[8,35],[39,35],[70,35],[8,62],[39,62],[70,62]],tags:{},r:[["Omar and Sol fight: they can’t sit side by side or front to back.",p=>!near(p.Omar,p.Sol)],["Nia and Rex won’t stop talking: keep them apart too.",p=>!near(p.Nia,p.Rex)],["Pia sits closest to the teacher’s desk.",p=>p.Pia==2],["Rex sits in the middle column.",p=>p.Rex%3==1],["Quin sits directly behind Nia.",p=>p.Quin==p.Nia+3],["Omar is in the front row.",p=>p.Omar<3]]},
+{n:'Balanced pods',names:["Ava","Bo","Cam","Dev","Emi","Finn","Gia","Hugo"],s:[[4,33],[27,33],[4,48],[27,48],[51,33],[74,33],[51,48],[74,48]],tags:{"Ava":"girl","Bo":"boy","Cam":"girl","Dev":"boy","Emi":"girl","Finn":"boy","Gia":"girl","Hugo":"boy"},r:[["Each pod has 2 girls and 2 boys.",p=>mixed(p,["Ava","Cam","Emi","Gia"])],["Bo and Finn fight: put them in different pods.",p=>podOf(p.Bo)!=podOf(p.Finn)],["Cam and Emi won’t stop talking: different pods.",p=>podOf(p.Cam)!=podOf(p.Emi)],["Ava sits in the left pod, on the whiteboard side.",p=>p.Ava<2],["Cam sits directly behind Ava.",p=>p.Cam==p.Ava+2],["Emi sits directly to the left of Finn.",p=>p.Emi==p.Finn-1],["Hugo sits directly behind Finn.",p=>p.Hugo==p.Finn+2],["Dev sits diagonally across from Ava in her pod.",p=>p.Dev==p.Ava+3]]},
+{n:'Everything at once',names:["Ava","Bo","Cam","Dev","Emi","Finn","Gia","Hugo"],s:[[4,33],[27,33],[4,48],[27,48],[51,33],[74,33],[51,48],[74,48]],tags:{"Ava":"girl ★","Bo":"boy","Cam":"girl","Dev":"boy ▲","Emi":"girl","Finn":"boy ★","Gia":"girl ▲","Hugo":"boy"},r:[["Each pod has 2 girls and 2 boys.",p=>mixed(p,["Ava","Cam","Emi","Gia"])],["Split the gifted students (★): one per pod.",p=>mixed(p,["Ava","Finn"])],["Split the students who need support (▲): one per pod.",p=>mixed(p,["Dev","Gia"])],["Bo and Hugo fight: different pods.",p=>podOf(p.Bo)!=podOf(p.Hugo)],["Cam and Emi won’t stop talking: different pods.",p=>podOf(p.Cam)!=podOf(p.Emi)],["Dev needs to be in the left pod.",p=>podOf(p.Dev)==0],["Cam sits directly to the left of Ava.",p=>p.Cam==p.Ava-1&&p.Ava%2==1],["Hugo sits directly behind Cam.",p=>p.Hugo==p.Cam+2],["Bo sits directly to the left of Finn.",p=>p.Bo==p.Finn-1],["Emi sits diagonally from Bo.",p=>p.Emi==p.Bo+3]]}
+];
+const podOf=s=>s<4?0:1;
+const near=(a,b)=>Math.abs(a%3-b%3)+Math.abs((a/3|0)-(b/3|0))==1;
+const front=s=>s%4<2;
+const mixed=(p,list)=>[0,1].every(k=>list.filter(n=>podOf(p[n])==k).length==list.length/2);
+const W={"Ben sits directly to the right of Ana.": ["Ana works well with Ben: seat them side by side.", "Ana is left-handed and Ben is right-handed. The lefty goes on the left so elbows don’t bump."], "Cal sits directly behind Ana.": ["Cal is tall and would block the board, so seat Cal directly behind Ana."], "Eli and Fay share a pod, with Eli closer to the whiteboard.": ["Eli and Fay work well together: same pod.", "Eli failed a vision test and needs to be closer to the board than Fay."], "Gus sits closest to the teacher’s desk.": ["Gus’s IEP calls for the seat closest to the teacher."], "Ivy and Jo take the two desks closest to the whiteboard, with Ivy by the teacher.": ["Ivy and Jo failed vision tests: they need the two seats closest to the whiteboard.", "Parent requested that Ivy sit by the teacher."], "Kit sits right next to both Jo and Lou along the U.": ["Kit works well with both Jo and Lou: seat Kit right next to each along the U."], "Pia sits closest to the teacher’s desk.": ["Pia’s IEP calls for the seat closest to the teacher."], "Rex sits in the middle column.": ["Parent requested that Rex sit in the middle column."], "Quin sits directly behind Nia.": ["Quin is tall and would block the board, so seat Quin directly behind Nia."], "Omar is in the front row.": ["Omar failed a vision test and needs the front row to see the board."], "Ava sits in the left pod, on the whiteboard side.": ["Ava failed a vision test and needs the whiteboard side of her pod.", "Parent requested that Ava sit in the pod farthest from the teacher."], "Cam sits directly behind Ava.": ["Cam is tall and would block the board, so seat Cam directly behind Ava."], "Emi sits directly to the left of Finn.": ["Emi works well with Finn: seat them side by side.", "Emi is left-handed and Finn is right-handed. The lefty goes on the left so elbows don’t bump."], "Hugo sits directly behind Finn.": ["Hugo is tall and would block the board, so seat Hugo directly behind Finn."], "Dev sits diagonally across from Ava in her pod.": ["Parent requested that Dev sit in Ava’s pod, diagonally across from her."], "Dev needs to be in the left pod.": ["Parent requested that Dev sit in the pod farthest from the teacher."], "Cam sits directly to the left of Ava.": ["Cam works well with Ava: seat them side by side.", "Cam is left-handed and Ava is right-handed. The lefty goes on the left so elbows don’t bump."], "Hugo sits directly behind Cam.": ["Hugo is tall and would block the board, so seat Hugo directly behind Cam."], "Bo sits directly to the left of Finn.": ["Bo works well with Finn: seat them side by side.", "Bo is left-handed and Finn is right-handed. The lefty goes on the left so elbows don’t bump."], "Emi sits diagonally from Bo.": ["Parent requested that Emi sit in Bo’s pod, diagonally across from him."]};
+let i=0,p={},pick=null,checked=false,done=false;
+const $=id=>document.getElementById(id);
+const el=(tag,text,parent)=>{const e=document.createElement(tag);e.textContent=text;parent.append(e);return e};
+function draw(){
+  const l=L[i];
+  $('info').textContent=`Level ${i+1} of 6: ${l.n}. Tap a name, then a desk.`;
+  const room=$('room');room.innerHTML='<div id="board">Whiteboard</div><div id="tdesk">Teacher</div>';
+  l.s.forEach(([x,y],k)=>{
+    const who=l.names.find(n=>p[n]===k);
+    const b=el('button',who||'',room);
+    if(who&&l.tags&&l.tags[who])el('small',l.tags[who],b).style.display='block';
+    b.className='seat'+(who?' full':'');b.style.left=x+'%';b.style.top=y+'%';
+    b.setAttribute('aria-label',who?`Desk ${k+1}, ${who}`:`Desk ${k+1}, empty`);
+    b.onclick=()=>{
+      if(done)return;
+      if(pick){if(who)delete p[who];p[pick]=k;pick=null}else if(who){delete p[who];pick=who}else return;
+      checked=false;draw();
+    };
+  });
+  $('tray').innerHTML='';
+  l.names.filter(n=>!(n in p)).forEach(n=>{
+    const b=el('button',n,$('tray'));if(l.tags&&l.tags[n])b.textContent=n+' ('+l.tags[n]+')';
+    b.setAttribute('aria-pressed',pick===n);
+    b.onclick=()=>{pick=pick===n?null:n;draw()};
+  });
+  $('rules').innerHTML='';
+  const all=l.names.every(n=>n in p);
+  l.r.forEach(([text,test])=>{
+    (W[text]||[text]).forEach(t=>{
+      const li=el('li',t,$('rules'));
+      if(checked){const ok=test(p);li.className=ok?'ok':'no';li.textContent=(ok?'✓ ':'✗ ')+t}
+    });
+  });
+  done=checked&&all&&l.r.every(r=>r[1](p));
+  $('msg').textContent=!checked?'':done?(i==5?'Class is seated. You solved all six!':'That’s the one. Everyone’s seated.'):'Not quite. Move someone and check again.';
+  $('go').textContent=done?(i==5?'Play again':'Next level'):'Check my chart';
+  $('go').disabled=!done&&!all;$('go').style.opacity=$('go').disabled?.5:1;
+}
+$('go').onclick=()=>{if(done){i=(i+1)%6;p={};pick=null;checked=false}else checked=true;draw()};
+draw();
+</script>
+</body>
+</html>
